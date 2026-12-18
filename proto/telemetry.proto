@@ -1,0 +1,29 @@
+// @file    telemetry.proto
+// @brief   遥测数据采集消息定义（Protobuf 3 / proto3 语法）
+//
+// 维护约定：
+// - 字段号（tag）一经对外发布不可修改、不可复用，只允许追加新字段
+// - 字段命名使用小写下划线（Protobuf 官方风格），中文含义写在注释中
+// - 新增消息或字段后无需手动干预，qmake/make 会自动重新生成 .pb.h/.pb.cc
+
+syntax = "proto3";
+
+package telemetry;
+
+// 单个遥测数据点：一条遥测信号及其工程量值
+message DataPoint {
+  string signal_code = 1;  // 信号编码（设备拼音缩写+序号+状态缩写，如 ZYBYB1KZGZ）
+  string signal_name = 2;  // 信号中文名称
+  double value = 3;        // 遥测工程量值（已按配置系数换算）
+  string unit = 4;         // 工程单位
+}
+
+// 设备遥测帧：一个采集周期内某设备的全部遥测数据
+message TelemetryFrame {
+  string device_code = 1;         // 设备编码
+  int64 collect_time_ms = 2;      // 采集时刻（Unix 毫秒时间戳）
+  uint32 frame_seq = 3;           // 帧序号，单调递增，用于丢帧检测
+  repeated DataPoint points = 4;  // 遥测数据点列表
+  map<string, string> extra = 5;  // 扩展属性键值对（如采集通道、批次号）
+  bytes raw_payload = 6;          // 原始报文字节流（演示 bytes 与 QByteArray 互转）
+}

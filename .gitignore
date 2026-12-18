@@ -1,0 +1,51 @@
+# =========================================================
+# QProtobuf .gitignore
+# 注意：third_party/ 为随项目携带的第三方依赖（含各平台
+#       libprotobuf.a、protoc 等），必须保留入库，勿加入忽略
+# =========================================================
+
+# ---- Qt / qmake 构建产物（根目录，根锚定避免误伤 third_party）----
+/Makefile
+/Makefile.*
+/.qmake.stash
+*.o
+*.obj
+moc_*.cpp
+moc_*.h
+qrc_*.cpp
+ui_*.h
+/debug/
+/release/
+
+# 构建输出的可执行文件（项目根，与 TARGET 同名）
+/QProtobuf
+/QProtobuf.exe
+
+# ---- protoc 自动生成文件（make 时由项目内 protoc 重新生成，不入库）----
+generated/
+
+# ---- demo 运行输出 ----
+telemetry.bin
+
+# ---- Qt Creator 个人用户配置（环境相关，不入库）----
+*.pro.user
+*.pro.user.*
+*.autosave
+CMakeLists.txt.user*
+*.qbs.user
+*.qbs.user.*
+
+# ---- IDE / 工具缓存 ----
+# CodeArts 工具本地数据目录
+.arts/
+.codeartsdoer/
+.security/
+.qtc_clangd/
+compile_commands.json
+.vscode/
+.idea/
+
+# ---- 系统杂项 ----
+.DS_Store
+Thumbs.db
+
