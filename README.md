@@ -1,0 +1,130 @@
+# QProtobuf — Qt 5.12 + qmake 集成 Protobuf 工程
+
+基于 Qt 5.12 / C++11 / qmake 的 Google Protocol Buffers 集成工程，工程组织参照 QtYaml 项目模式（控制台程序、单一封装类、扁平布局 + proto/ 目录）。
+
+核心特性：
+
+- **纯净环境免安装**：Protobuf 头文件、静态库与 protoc 编译器随项目携带（`third_party/`），拷贝项目后即可构建运行，无需在目标机安装任何 protobuf 组件
+- **自动代码生成**：`QMAKE_EXTRA_COMPILERS` 在 make 阶段自动调用 protoc 生成 `.pb.h/.pb.cc`，无需手动干预
+- **多平台支持**：`.pro` 按构建平台自动选择第三方库目录（`linux-x86_64` / `linux-aarch64` / `windows-mingw-x64` / `windows-msvc-x64`）
+- **Qt 类型桥接**：`QString`/`QByteArray` 与 Protobuf `string`/`bytes` 字段无损互转（中文 UTF-8、二进制均验证通过）
+
+## 环境要求
+
+| 依赖 | 版本 | 说明 |
+|---|---|---|
+| Qt | 5.12（含 qmake） | 本机验证于 Qt 5.12.8 |
+| 编译器 | 支持 C++11 | 本机验证于 GCC 9.3（Kylin V10 x86_64） |
+| Protobuf | 3.6.1 | 已随项目携带于 `third_party/`，无需安装 |
+
+## 构建与运行
+
+### 命令行
+
+```bash
+qmake QProtobuf.pro
+make -j4
+./QProtobuf
+```
+
+构建流程：make 先自动调用 `third_party/protobuf/<平台>/bin/protoc` 生成 `generated/telemetry.pb.h/.pb.cc`，再编译所有源码并**静态链接** `libprotobuf.a`（`ldd` 可验证运行时零 protobuf 动态依赖）。
+
+### Qt Creator
+
+打开 `QProtobuf.pro` → 选择 Kit → 构建运行。生成代码的包含路径已在 `.pro` 中自动配置，无需手工设置。
+
+### 依赖来源切换（可选）
+
+默认使用项目内 `third_party/protobuf`。若目标机已安装系统版 protobuf（apt/yum 等），在 `.pro` 中设置：
+
+```qmake
+USE_SYSTEM_PROTOBUF = 1
+```
+
+此时 protoc 取 PATH 中的版本，须与 libprotobuf 版本一致（同为 3.6.1）。
+
+## 运行效果
+
+demo 依次完成六项校验：构造遥测帧 → 序列化到文件 `telemetry.bin` → 反序列化逐字段比对 → QByteArray 内存往返 → JSON 互转 → QString/QByteArray 类型转换。输出全部为"通过/无损"即功能正常。
+
+## 目录与文件说明
+
+```
+QProtobuf/
+├── QProtobuf.pro                  # 工程文件：依赖来源（默认项目内/可切系统）、平台目录自动选择、
+│                                  #   protoc 生成规则（QMAKE_EXTRA_COMPILERS）、链接配置
+├── protobufutil.h                 # ProtobufUtil 封装类接口（静态便捷接口 + 实例级编解码）
+├── protobufutil.cpp               # ProtobufUtil 实现：类型桥接、二进制/JSON 编解码、文件持久化
+├── main.cpp                       # 演示入口：消息构造、序列化/反序列化、JSON 互转、Qt 类型转换
+├── proto/
+│   └── telemetry.proto            # 遥测消息定义：TelemetryFrame（遥测帧）/ DataPoint（数据点）
+├── generated/                     # protoc 生成产物（不入库，make 自动重新生成）
+├── third_party/protobuf/          # 随项目携带的 Protobuf 3.6.1 依赖
+│   ├── include/google/protobuf/   #   全平台共用头文件（纯文本，无 ABI 差异）
+│   ├── linux-x86_64/              #   Linux x86_64 产物（已就绪，本机验证通过）
+│   │   ├── bin/protoc             #     protoc 编译器（rpath $ORIGIN/../lib 指向平台 lib）
+│   │   └── lib/                   #     libprotobuf.a 静态库（应用链接用，运行零依赖）
+│   │                              #     + libprotobuf.so.17 / libprotoc.so.17（仅供 protoc）
+│   ├── linux-aarch64/             #   ARM64 骨架（准备方法见下文）
+│   ├── windows-mingw-x64/         #   MinGW 骨架（MinGW 与 MSVC 产物 ABI 互不兼容，故分开）
+│   └── windows-msvc-x64/          #   MSVC 骨架
+└── .gitignore                     # 构建产物/个人配置/生成文件忽略；third_party 必须保留入库
+```
+
+### ProtobufUtil 封装类用法
+
+与 YamlParser 同风格的双用法：
+
+**静态便捷接口**（失败原因经静态 `errorString()` 查询）：
+
+| 接口 | 作用 |
+|---|---|
+| `serialize()` / `deserialize()` | 消息 ↔ QByteArray（二进制 wire format） |
+| `serializeToFile()` / `deserializeFromFile()` | 文件持久化往返 |
+| `toJson()` / `fromJson()` | 消息 ↔ JSON 文本（基于 util/json_util，无需额外链接） |
+| `debugString()` | 消息可读文本（调试日志用） |
+| `toStdString()` / `toQString()` / `toQByteArray()` | QString ↔ string 字段（UTF-8）、QByteArray ↔ bytes 字段（二进制安全） |
+
+**实例级接口**（错误状态与全局单例隔离，适合固定收发通道）：`encode()` / `decode()` + `lastError()`。
+
+## 二次开发：新增消息三步走
+
+1. 在 `proto/` 下新建 `.proto` 文件（如 `sensor.proto`），字段号（tag）发布后不可修改复用
+2. 重新执行 `qmake`（将新文件纳入 `PROTO_FILES` 自动生成列表）
+3. 代码中 `#include "sensor.pb.h"` 直接使用；make 时自动生成并参与编译
+
+## 新增平台产物准备
+
+`third_party` 产物与平台/编译器 ABI 绑定，新平台需在对应环境补齐目录。以 Kylin V10 ARM 为例：
+
+```bash
+sudo apt install protobuf-compiler libprotobuf-dev patchelf   # 版本必须同为 3.6.1
+mkdir -p third_party/protobuf/linux-aarch64/{bin,lib}
+cp /usr/bin/protoc third_party/protobuf/linux-aarch64/bin/
+cp /usr/lib/aarch64-linux-gnu/libprotobuf.a \
+   /usr/lib/aarch64-linux-gnu/libprotobuf.so.17 \
+   /usr/lib/aarch64-linux-gnu/libprotoc.so.17 third_party/protobuf/linux-aarch64/lib/
+patchelf --set-rpath '$ORIGIN'        third_party/protobuf/linux-aarch64/lib/libprotoc.so.17
+patchelf --set-rpath '$ORIGIN/../lib' third_party/protobuf/linux-aarch64/bin/protoc
+```
+
+两条 patchelf 缺一不可：protoc 的 rpath（DT_RUNPATH）只解析其**直接依赖**，`libprotobuf.so.17` 是经 `libprotoc.so.17` 传递加载的，须由后者自身的 rpath 解析到同目录。
+
+Windows：MinGW 需源码编译对齐 Qt 5.12 官方 MinGW 包（GCC 7.3）ABI；MSVC 用 vcpkg 或 CMake 自编。产物放入对应平台目录的 `bin/`、`lib/`。交叉编译（如 x86 机编 ARM 目标）时在 `.pro` 手工覆盖 `PROTO_PLATFORM`。
+
+## 常见问题
+
+1. **make 报 `File does not reside within any path specified using --proto_path`**
+   protoc 要求输入文件路径是 `--proto_path` 的精确前缀。本工程已用 `$$PROTO_DIR/${QMAKE_FILE_BASE}.proto` 拼绝对路径规避；修改 `.pro` 时请保持该写法，勿改回 `${QMAKE_FILE_IN}`。
+
+2. **`telemetry.pb.h: 没有那个文件或目录`**
+   多为 protoc 生成失败的连锁反应——先看 make 输出中 protoc 行的真实报错；或确认 `INCLUDEPATH` 包含生成目录。
+
+3. **链接报 `undefined reference to google::protobuf::...`**
+   库路径不对或平台目录产物不全；确认 `.pro` 选中的平台目录下 `lib/libprotobuf.a` 存在。
+
+4. **protoc 在纯净机器上无法运行**
+   保持各平台目录内 `bin/` 与 `lib/` 的相对位置（protoc 的 rpath 为 `$ORIGIN/../lib`）；`lib/libprotoc.so.17` 必须带 rpath `$ORIGIN`。
+
+5. **版本一致性**
+   protoc 与 libprotobuf 必须 major.minor 一致（本工程均为 3.6.1），混用会在链接或运行时报 `This file was generated by a newer/older version of protoc`。
